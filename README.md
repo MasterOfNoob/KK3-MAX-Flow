@@ -29,12 +29,6 @@ py -3 main.py
 
 `run.bat` starts the application. `run_in_tray.bat` starts it in the notification area.
 
-## Audio assets
-
-The startup sounds remain MP3 files. Short click, toggle and selection cues use preloaded PCM WAV files through Qt's low-latency sound-effect engine. `run.bat` prepares the sound assets before launching the application. If `assets/sounds/ui_select.mp3` is present and FFmpeg is installed, it is converted to `ui_select.wav` automatically. The included `ui_select.wav` uses the toggle cue as a fallback until the selection MP3 is supplied.
-
-Rapid selection input is rate-limited and uses a small fixed voice pool. When all voices are busy, additional sound events are skipped rather than interrupting active playback or creating more players. Sound playback can be enabled or disabled with the speaker control in the title bar.
-
 ## Build
 
 Run `build_exe.bat` to create a Windows application bundle in `dist/KK3 MAX Flow/`.
