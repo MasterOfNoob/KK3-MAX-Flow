@@ -1,0 +1,34 @@
+name: Bug report
+description: Report a reproducible issue in KK3 MAX Flow.
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open...\n2. Select...\n3. Press..."
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      placeholder: "1.0.6"
+  - type: input
+    id: environment
+    attributes:
+      label: Windows and Python versions
+      placeholder: "Windows 11; Python 3.12"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (redacted)
+      description: Remove serial numbers, personal data and account identifiers.

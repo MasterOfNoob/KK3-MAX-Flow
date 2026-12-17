@@ -1,0 +1,9 @@
+The SVG interface icons in this folder are adapted from the Lucide icon set:
+https://github.com/lucide-icons/lucide
+
+Lucide icons are distributed under the ISC License. The chevron-left,
+chevron-right, maximize, minimize, moon and x icons are derived from Feather
+and are covered by the MIT License. Both licence texts are included in LICENSE.
+
+The icons are separate from GuliKit product artwork and are not official
+GuliKit assets.
