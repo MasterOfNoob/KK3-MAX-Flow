@@ -5,7 +5,10 @@
   <p>Configure supported controller settings, preview lighting changes and apply your setup from one desktop interface.</p>
   <p>
     <a href="https://github.com/MasterOfNoob/KK3-MAX-Flow/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/MasterOfNoob/KK3-MAX-Flow/tests.yml?branch=main&label=tests" alt="Automated tests"></a>
-    <a href="https://github.com/MasterOfNoob/KK3-MAX-Flow/blob/main/LICENSE"><img src="https://img.shields.io/github/license/MasterOfNoob/KK3-MAX-Flow" alt="MIT license for original source"></a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/github/license/MasterOfNoob/KK3-MAX-Flow?label=license"
+          alt="MIT License">
+    </a>
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-444444" alt="Windows 10 and 11">
     <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB" alt="Python 3.10 or newer">
   </p>
@@ -143,7 +146,15 @@ Settings, profiles and diagnostic logs are stored in the current user's applicat
 
 ## Licensing
 
-The MIT licence applies to the original application source code. Third-party assets are subject to their own terms and are not relicensed by this project. See [ASSET_CREDITS.md](ASSET_CREDITS.md) for asset sources and notices. GuliKit product artwork and brand assets remain the property of GuliKit or their respective rights holders.
+KK3 MAX Flow is licensed under the **MIT License** for its original application source code. See [LICENSE](LICENSE) for the full licence text.
+
+Third-party assets are not covered by this project's MIT licence and remain subject to their respective licensing terms and ownership rights.
+
+- **GuliKit artwork and branding:** Controller illustrations, product images and wordmarks remain the property of GuliKit or their respective rights holders.
+- **Inter typeface:** Distributed under its own licence.
+- **Lucide-derived icons:** Distributed under their respective licence terms.
+
+See [ASSET_CREDITS.md](ASSET_CREDITS.md) for asset sources, acknowledgements and additional licensing information.
 
 ---
 
