@@ -273,8 +273,10 @@ class GuiAssetTests(unittest.TestCase):
         self.assertIn("publicly accessible", credits)
         self.assertIn("remain the property of GuliKit", credits)
         project_license = (ROOT / "LICENSE").read_text(encoding="utf-8")
-        self.assertIn("publicly accessible", project_license)
-        self.assertIn("not relicensed", project_license)
+        self.assertIn("MIT License", project_license)
+        self.assertIn("Permission is hereby granted", project_license)
+        self.assertNotIn("publicly accessible", project_license)
+        self.assertNotIn("not relicensed", project_license)
 
     def test_dpad_artwork_uses_matching_square_canvas_dimensions(self):
         dimensions = {}
@@ -291,7 +293,7 @@ class GuiAssetTests(unittest.TestCase):
             "class StartupSplash(QWidget):",
             "class PageTransitionOverlay(QWidget):",
             "def _advance(self):",
-            "def _animate_page_transition(self, old_frame: QPixmap):",
+            "def _animate_page_transition(",
             "def animate_minimize(self):",
             "def animate_close(self):",
             "def open_window(self):",
@@ -376,7 +378,7 @@ class GuiAssetTests(unittest.TestCase):
         self.assertIn("QEvent.Type.UpdateRequest", scheduler)
         self.assertIn("self._window.requestUpdate()", scheduler)
         self.assertIn("self._fallback_timer.setInterval(frame_interval_for(self._refresh_rate, self._frame_index))", scheduler)
-        self.assertIn("FrameProgressAnimation(285, overlay.setProgress, self, \"out_quint\")", source)
+        self.assertIn("FrameProgressAnimation(320, overlay.setProgress, self, \"out_quint\")", source)
 
     def test_windows_taskbar_app_identity_and_icon_are_set_before_widgets(self):
         source = (ROOT / "main.py").read_text(encoding="utf-8")
@@ -394,12 +396,15 @@ class GuiAssetTests(unittest.TestCase):
         self.assertIn("class PageTransitionOverlay(QWidget):", source)
         page_overlay = source[source.index("class PageTransitionOverlay(QWidget):"):source.index("class ThemeTransitionOverlay(QWidget):")]
         self.assertIn("self._frame = QPixmap()", page_overlay)
-        self.assertIn("painter.setOpacity(1.0 - self._progress)", page_overlay)
-        self.assertIn("painter.drawPixmap(0, -int(round(self._progress * 7.0)), self._frame)", page_overlay)
+        self.assertIn("self._incoming = QPixmap()", page_overlay)
+        self.assertIn("self._out_deep = self._blur_pixmap(self._frame, 0.09)", page_overlay)
+        self.assertIn("self._in_deep = self._blur_pixmap(self._incoming, 0.09)", page_overlay)
+        self.assertIn("painter.fillRect(self.rect(), self._bg)", page_overlay)
+        self.assertNotIn("painter.scale(", page_overlay)
         self.assertNotIn("_regions", page_overlay)
         self.assertNotIn("setClipRect", page_overlay)
-        transition = source[source.index("    def _animate_page_transition(self, old_frame: QPixmap):"):source.index("    def show_page(self, name: str):")]
-        self.assertIn("FrameProgressAnimation(285, overlay.setProgress, self, \"out_quint\")", transition)
+        transition = source[source.index("    def _animate_page_transition("):source.index("    def show_page(self, name: str):")]
+        self.assertIn("FrameProgressAnimation(320, overlay.setProgress, self, \"out_quint\")", transition)
         self.assertIn('"out_quint"', transition)
         self.assertIn("self._page_transition_overlay = PageTransitionOverlay(center, self.stack)", source)
         self.assertNotIn("def _page_transition_regions", source)
