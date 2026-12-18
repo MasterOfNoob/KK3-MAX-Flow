@@ -19,14 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-Third-party assets
-
-This MIT licence applies to the original KK3 MAX Flow application source code. It does not
-apply to bundled third-party assets. The GuliKit controller illustrations, product images
-and wordmarks are publicly accessible on GuliKit setup pages and remain the property of
-GuliKit or their respective rights holders. They are not relicensed by this project. See
-ASSET_CREDITS.md for source information.
-
-The Inter typeface and Lucide-derived interface icons are distributed under their own
-licences, included with their respective files.
