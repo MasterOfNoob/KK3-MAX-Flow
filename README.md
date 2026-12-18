@@ -1,24 +1,17 @@
-<div align="center">
+ <div align="center">
   <img src="assets/app_icon.png" width="112" alt="KK3 MAX Flow application icon">
-  <h1>KK3 MAX Flow</h1>
-  <p><strong>A focused Windows companion for the GuliKit KK3 Max.</strong></p>
-  <p>Configure supported controller settings, preview lighting changes and apply your setup from one desktop interface.</p>
-  <p>
-    <a href="https://github.com/MasterOfNoob/KK3-MAX-Flow/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/MasterOfNoob/KK3-MAX-Flow/tests.yml?branch=main&label=tests" alt="Automated tests"></a>
-    <a href="LICENSE">
-      <img src="https://img.shields.io/github/license/MasterOfNoob/KK3-MAX-Flow?label=license"
-          alt="MIT License">
-    </a>
-    <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-444444" alt="Windows 10 and 11">
-    <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB" alt="Python 3.10 or newer">
-  </p>
-  <p>
-    <a href="#quick-start">Quick start</a> ·
-    <a href="#features">Features</a> ·
-    <a href="#build">Build</a> ·
-    <a href="#tests">Tests</a> ·
-    <a href="#project-links">Project links</a>
-  </p>
+
+  # KK3 MAX Flow
+
+  **A focused Windows companion for the GuliKit KK3 Max.**
+
+  Configure supported controller settings, preview lighting changes and apply your setup from one desktop interface.
+
+  [![MIT License](https://img.shields.io/github/license/MasterOfNoob/KK3-MAX-Flow?label=license)](LICENSE)
+  ![Windows 10 and 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-444444)
+  ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB)
+
+  [Quick start](#quick-start) · [Features](#features) · [Build](#build) · [Project links](#project-links)
 </div>
 
 ---
@@ -66,7 +59,7 @@ The application communicates with the controller through its supported XInput in
 
 ### Install and run
 
-1. Clone the repository, or download the [latest source ZIP](https://github.com/MasterOfNoob/KK3-MAX-Flow/archive/refs/heads/main.zip).
+1. Clone the repository or download the [latest source ZIP](https://github.com/MasterOfNoob/KK3-MAX-Flow/archive/refs/heads/main.zip).
 
    ```powershell
    git clone https://github.com/MasterOfNoob/KK3-MAX-Flow.git
@@ -74,6 +67,7 @@ The application communicates with the controller through its supported XInput in
    ```
 
 2. Open the project folder in File Explorer or Command Prompt.
+
 3. Install the Python dependencies:
 
    ```bat
@@ -98,11 +92,6 @@ py -3 prepare_sounds.py
 py -3 main.py
 ```
 
-<<<<<<< HEAD
-`run.bat` starts the application. `run_in_tray.bat` starts it in the notification area.
-
-=======
->>>>>>> 4ea386a (docs: refresh project overview and navigation)
 ## Build
 
 To create a standalone Windows application bundle, run:
@@ -112,18 +101,6 @@ build_exe.bat
 ```
 
 The output is written to `dist/KK3 MAX Flow/`. The build requires the dependencies in `requirements.txt` and PyInstaller.
-
-## Tests
-
-Run the automated test suite with:
-
-```powershell
-py -3 -m unittest discover -s tests -v
-```
-
-The test suite covers protocol behaviour, audio handling and GUI asset references. Protocol tests use a simulated XInput interface; passing them does not prove that a command works on a physical controller. Changes involving the Qt interface or controller communication should also be checked on Windows with a controller connected.
-
-The [GitHub Actions workflow](https://github.com/MasterOfNoob/KK3-MAX-Flow/actions/workflows/tests.yml) runs the compile and test checks on Windows and Ubuntu with Python 3.11 and 3.12.
 
 ## Data and privacy
 
@@ -137,12 +114,12 @@ Settings, profiles and diagnostic logs are stored in the current user's applicat
 | [Issues](https://github.com/MasterOfNoob/KK3-MAX-Flow/issues) | Report a bug or follow an existing issue. |
 | [Bug report](https://github.com/MasterOfNoob/KK3-MAX-Flow/issues/new?template=bug_report.yml) | Submit a reproducible problem. |
 | [Feature request](https://github.com/MasterOfNoob/KK3-MAX-Flow/issues/new?template=feature_request.yml) | Propose an improvement. |
-| [Actions](https://github.com/MasterOfNoob/KK3-MAX-Flow/actions) | View automated test runs. |
-| [Releases](https://github.com/MasterOfNoob/KK3-MAX-Flow/releases) | Download tagged project releases when published. |
+| [Actions](https://github.com/MasterOfNoob/KK3-MAX-Flow/actions) | View repository automation. |
+| [Releases](https://github.com/MasterOfNoob/KK3-MAX-Flow/releases) | Download published releases. |
 | [Contributing](CONTRIBUTING.md) | Development setup and pull-request guidance. |
 | [Security](SECURITY.md) | Report a security concern responsibly. |
 | [Asset credits](ASSET_CREDITS.md) | Third-party assets, notices and licensing details. |
-| [License](LICENSE) | Licence for the original application source. |
+| [License](LICENSE) | MIT licence for the original application source. |
 
 ## Licensing
 
