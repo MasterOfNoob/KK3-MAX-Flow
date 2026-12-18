@@ -3,17 +3,23 @@ import threading
 import time
 import unittest
 from gulikit_core import (
-    GulikitController, XINPUT_VIBRATION, XINPUT_STATE, ERROR_DEVICE_NOT_CONNECTED,
-    LOGO_REGISTERS, RING_REGISTERS, RAPID_FIRE_MAP, SHOULDER_MODE_MAP, PADDLE_MAP, rgb_to_device,
+    CONTROLLER_MODELS, ControllerFirmwareInfo, GulikitController,
+    XINPUT_VIBRATION, XINPUT_STATE, ERROR_DEVICE_NOT_CONNECTED,
+    LOGO_REGISTERS, RING_REGISTERS, RAPID_FIRE_MAP, SHOULDER_MODE_MAP, PADDLE_MAP,
+    _scale_motor_byte, rgb_to_device,
 )
 
 class FakeXInput:
-    def __init__(self, connected=(1,)):
+    def __init__(self, connected=(1,), triggers=(0, 0)):
         self.connected = set(connected)
+        self.triggers = tuple(triggers)
         self.calls = []
     def XInputGetState(self, slot, ptr):
         if slot in self.connected:
-            ctypes.cast(ptr, ctypes.POINTER(XINPUT_STATE)).contents.dwPacketNumber = 100 + slot
+            state = ctypes.cast(ptr, ctypes.POINTER(XINPUT_STATE)).contents
+            state.dwPacketNumber = 100 + slot
+            state.Gamepad.bLeftTrigger = self.triggers[0]
+            state.Gamepad.bRightTrigger = self.triggers[1]
             return 0
         return ERROR_DEVICE_NOT_CONNECTED
     def XInputSetState(self, slot, ptr):
@@ -139,6 +145,62 @@ class ProtocolTests(unittest.TestCase):
     def test_paddle_map_is_complete(self):
         self.assertEqual(len(PADDLE_MAP), 17)
         self.assertEqual(LOGO_REGISTERS["special"], (0x19,0x29,0x49))
+
+    def test_detect_firmware_usb_kk3_max(self):
+        api = FakeXInput({1}, triggers=(0x39, 59))
+        ctrl = GulikitController(xinput=api, command_hold=0, command_gap=0)
+        info = ctrl.detect_firmware(timeout=0, poll_interval=0)
+        self.assertEqual(
+            info,
+            ControllerFirmwareInfo(
+                model_id=0x39,
+                model_name="KK3 Max",
+                firmware_version=5.9,
+                connection_type="USB",
+                raw_left_trigger=0x39,
+                raw_right_trigger=59,
+            ),
+        )
+        self.assertEqual(info.version_label, "V5.9")
+        writes = [c for c in api.calls if c[1] or c[2]]
+        self.assertEqual(
+            writes,
+            [
+                (1, _scale_motor_byte(0x01, False), _scale_motor_byte(0x45, False)),
+                (1, _scale_motor_byte(0x17, False), _scale_motor_byte(0x03, False)),
+                (1, _scale_motor_byte(0x01, True), _scale_motor_byte(0x45, True)),
+                (1, _scale_motor_byte(0x17, True), _scale_motor_byte(0x03, True)),
+                (1, _scale_motor_byte(0x01, False), _scale_motor_byte(0x25, False)),
+                (1, _scale_motor_byte(0x2F, False), _scale_motor_byte(0x02, False)),
+            ],
+        )
+
+    def test_detect_firmware_bluetooth_kk3_max(self):
+        api = FakeXInput({0}, triggers=(0x39, 0x80 | 59))
+        ctrl = GulikitController(xinput=api, command_hold=0, command_gap=0)
+        info = ctrl.detect_firmware(timeout=0, poll_interval=0)
+        self.assertIsNotNone(info)
+        self.assertEqual(info.connection_type, "Bluetooth")
+        self.assertEqual(info.firmware_version, 5.9)
+        writes = [c for c in api.calls if c[1] or c[2]]
+        self.assertEqual(
+            writes[-2:],
+            [
+                (0, _scale_motor_byte(0x01, True), _scale_motor_byte(0x25, True)),
+                (0, _scale_motor_byte(0x2F, True), _scale_motor_byte(0x02, True)),
+            ],
+        )
+
+    def test_detect_firmware_returns_none_when_unrecognized(self):
+        api = FakeXInput({0}, triggers=(0, 0))
+        ctrl = GulikitController(xinput=api, command_hold=0, command_gap=0)
+        self.assertIsNone(ctrl.detect_firmware(timeout=0, poll_interval=0))
+        self.assertIn(0x39, CONTROLLER_MODELS)
+
+    def test_read_state_returns_gamepad_tuple(self):
+        api = FakeXInput({1}, triggers=(120, 240))
+        ctrl = GulikitController(xinput=api, command_hold=0, command_gap=0)
+        self.assertEqual(ctrl.read_state(), (0, 120, 240, 0, 0, 0, 0))
 
 if __name__ == "__main__":
     unittest.main()

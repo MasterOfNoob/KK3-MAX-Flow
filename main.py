@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import colorsys
 import ctypes
 import json
 import logging
+import math
 import os
 import sys
 from functools import partial, lru_cache
@@ -11,7 +13,7 @@ from typing import Callable, Optional
 
 from audio_utils import SoundRateLimiter
 
-from PySide6.QtCore import Qt, QSize, QRect, QPoint, QPointF, QTimer, QThread, Signal, QObject, QElapsedTimer, QByteArray, Property, QEvent, QUrl
+from PySide6.QtCore import Qt, QSize, QRect, QRectF, QPoint, QPointF, QTimer, QThread, Signal, QObject, QElapsedTimer, QByteArray, Property, QEvent, QUrl
 from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPen, QPixmap, QImage, QAction, QKeySequence, QShortcut, QBrush, QConicalGradient, QFont, QFontDatabase, QLinearGradient, QRadialGradient
 from PySide6.QtSvg import QSvgRenderer
 
@@ -25,11 +27,11 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame, QLabel, QPushButton, QToolButton, QAbstractButton,
     QComboBox, QLineEdit, QSlider, QDoubleSpinBox, QVBoxLayout, QHBoxLayout,
     QGridLayout, QStackedWidget, QScrollArea, QDialog,
-    QColorDialog, QMessageBox, QSystemTrayIcon, QMenu, QSizePolicy, QProgressBar,
+    QColorDialog, QFileDialog, QMessageBox, QSystemTrayIcon, QMenu, QSizePolicy, QProgressBar,
 )
 
 from gulikit_core import (
-    GulikitController, RAPID_FIRE_MAP, SHOULDER_MODE_MAP,
+    ControllerFirmwareInfo, GulikitController, RAPID_FIRE_MAP, SHOULDER_MODE_MAP,
     PADDLE_MAP, PADDLE_REGISTER, RING_EFFECTS, MOTOR_MODES, MOTOR_LEVELS,
     STICK_SENSITIVITY, DIRECTION_MODES, LAYOUT_MODES,
 )
@@ -357,13 +359,31 @@ class StartupSplash(QWidget):
         background.setDevicePixelRatio(ratio)
         painter = QPainter(background)
         area = QRect(0, 0, self.width(), self.height())
-        painter.fillRect(area, QColor("#08090B"))
-        center = QPointF(self.width() / 2.0, self.height() / 2.0 - 20.0)
-        glow = QRadialGradient(center, max(self.width(), self.height()) * 0.58)
-        glow.setColorAt(0.0, QColor(255, 255, 255, 13))
-        glow.setColorAt(0.48, QColor(255, 255, 255, 4))
+        bg = QLinearGradient(0, 0, 0, self.height())
+        bg.setColorAt(0.0, QColor("#06070A"))
+        bg.setColorAt(0.55, QColor("#090B0F"))
+        bg.setColorAt(1.0, QColor("#050608"))
+        painter.fillRect(area, bg)
+        center = QPointF(self.width() / 2.0, self.height() / 2.0 - 24.0)
+        glow = QRadialGradient(center, max(self.width(), self.height()) * 0.56)
+        glow.setColorAt(0.0, QColor(0, 194, 255, 22))
+        glow.setColorAt(0.35, QColor(46, 255, 97, 8))
+        glow.setColorAt(0.68, QColor(255, 255, 255, 3))
         glow.setColorAt(1.0, QColor(255, 255, 255, 0))
         painter.fillRect(area, glow)
+        painter.setPen(Qt.PenStyle.NoPen)
+        step = 28
+        max_r = min(self.width(), self.height()) * 0.48
+        for x in range(step // 2, self.width(), step):
+            for y in range(step // 2, self.height(), step):
+                dx = x - center.x()
+                dy = y - center.y()
+                dist = math.hypot(dx, dy)
+                if dist < max_r:
+                    alpha = int(11 * (1.0 - dist / max_r))
+                    if alpha > 0:
+                        painter.setBrush(QColor(255, 255, 255, alpha))
+                        painter.drawEllipse(QPointF(x, y), 1.0, 1.0)
         painter.end()
         self._background = background
         if not self._logo.isNull():
@@ -425,8 +445,24 @@ class StartupSplash(QWidget):
         self.update()
         self._finish_when_ready()
 
+    def mousePressEvent(self, event):
+        if self._ready and not self._finishing:
+            self._finishing = True
+            self._frame_driver.stop()
+            self.finished.emit()
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Escape, Qt.Key.Key_Space, Qt.Key.Key_Return) and self._ready and not self._finishing:
+            self._finishing = True
+            self._frame_driver.stop()
+            self.finished.emit()
+            return
+        super().keyPressEvent(event)
+
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         if not self._background.isNull():
             painter.drawPixmap(0, 0, self._background)
         center_x = self.width() / 2.0
@@ -436,12 +472,37 @@ class StartupSplash(QWidget):
             value = max(0.0, min(1.0, value))
             return value * value * (3.0 - 2.0 * value)
 
+        ring_alpha = ease((self._elapsed - 40) / 700.0)
+        ring_center = QPointF(center_x, center_y - 122.0)
+        if ring_alpha > 0.0:
+            painter.save()
+            painter.setOpacity(ring_alpha)
+            halo_r = 74.0 + 6.0 * math.sin(self._elapsed * 0.004)
+            halo = QRadialGradient(ring_center, halo_r)
+            halo.setColorAt(0.0, QColor(0, 194, 255, 34))
+            halo.setColorAt(0.55, QColor(46, 255, 97, 12))
+            halo.setColorAt(1.0, QColor(0, 0, 0, 0))
+            painter.fillRect(QRectF(ring_center.x() - halo_r, ring_center.y() - halo_r, halo_r * 2, halo_r * 2), halo)
+            ring_rect = QRectF(ring_center.x() - 56.0, ring_center.y() - 56.0, 112.0, 112.0)
+            painter.setPen(QPen(QColor(255, 255, 255, 20), 1.5))
+            painter.drawEllipse(ring_rect)
+            angle = (self._elapsed * 0.14) % 360.0
+            conical = QConicalGradient(ring_center, -angle)
+            conical.setColorAt(0.0, QColor(0, 194, 255, 230))
+            conical.setColorAt(0.28, QColor(46, 255, 97, 180))
+            conical.setColorAt(0.55, QColor(139, 92, 246, 120))
+            conical.setColorAt(0.82, QColor(0, 194, 255, 0))
+            conical.setColorAt(1.0, QColor(0, 194, 255, 230))
+            painter.setPen(QPen(QBrush(conical), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawArc(ring_rect, int((90 - angle) * 16), -int(250 * 16))
+            painter.restore()
+
         logo_alpha = ease((self._elapsed - 70) / 760.0)
         if not self._logo_display.isNull() and logo_alpha > 0.0:
             painter.save()
             painter.setOpacity(logo_alpha)
-            logo_scale = 0.935 + 0.065 * logo_alpha
-            painter.translate(center_x, center_y - 154 + 34)
+            logo_scale = 0.90 + 0.10 * logo_alpha
+            painter.translate(ring_center.x(), ring_center.y())
             painter.scale(logo_scale, logo_scale)
             painter.drawPixmap(
                 int(-self._logo_display.width() / self._logo_display.devicePixelRatioF() / 2),
@@ -455,33 +516,65 @@ class StartupSplash(QWidget):
         painter.setOpacity(title_alpha)
         painter.setPen(QColor("#F4F5F6"))
         painter.setFont(self._title_font)
-        title_y = int(center_y - 58 + (1.0 - title_alpha) * 7.0)
+        title_y = int(center_y - 46 + (1.0 - title_alpha) * 7.0)
         painter.drawText(QRect(0, title_y, self.width(), 48), Qt.AlignmentFlag.AlignCenter, "KK3 MAX")
         painter.restore()
 
         flow_alpha = ease((self._elapsed - 1040) / 700.0)
         painter.save()
         painter.setOpacity(flow_alpha)
-        painter.setPen(QColor("#C9CDD2"))
+        painter.setPen(QColor("#00C2FF"))
         painter.setFont(self._flow_font)
-        flow_y = int(center_y + 3 + (1.0 - flow_alpha) * 6.0)
+        flow_y = int(center_y + 10 + (1.0 - flow_alpha) * 6.0)
         painter.drawText(QRect(0, flow_y, self.width(), 28), Qt.AlignmentFlag.AlignCenter, "FLOW")
         painter.restore()
 
         line_alpha = ease((self._elapsed - 1290) / 600.0)
-        line_width = int(188 * line_alpha)
-        painter.setPen(QPen(QColor(255, 255, 255, int(94 * line_alpha)), 1.0))
-        painter.drawLine(int(center_x - line_width / 2), int(center_y + 54),
-                         int(center_x + line_width / 2), int(center_y + 54))
+        line_width = int(208 * line_alpha)
+        if line_width > 4:
+            line_grad = QLinearGradient(center_x - line_width / 2, 0, center_x + line_width / 2, 0)
+            line_grad.setColorAt(0.0, QColor(0, 194, 255, 0))
+            line_grad.setColorAt(0.5, QColor(255, 255, 255, int(125 * line_alpha)))
+            line_grad.setColorAt(1.0, QColor(46, 255, 97, 0))
+            painter.setPen(QPen(QBrush(line_grad), 1.5))
+            painter.drawLine(int(center_x - line_width / 2), int(center_y + 52),
+                             int(center_x + line_width / 2), int(center_y + 52))
 
         tagline_alpha = ease((self._elapsed - 1550) / 590.0)
         painter.save()
         painter.setOpacity(tagline_alpha)
-        painter.setPen(QColor("#858B94"))
+        painter.setPen(QColor("#9299A3"))
         painter.setFont(self._tagline_font)
-        painter.drawText(QRect(0, int(center_y + 80), self.width(), 22),
-                         Qt.AlignmentFlag.AlignCenter, "PRECISION CONTROL")
+        painter.drawText(QRect(0, int(center_y + 72), self.width(), 22),
+                         Qt.AlignmentFlag.AlignCenter, "PRECISION CONTROL STUDIO")
         painter.restore()
+
+        bar_alpha = ease((self._elapsed - 900) / 500.0)
+        if bar_alpha > 0.0:
+            painter.save()
+            painter.setOpacity(bar_alpha)
+            bar_w = 210
+            bar_x = int(center_x - bar_w / 2)
+            bar_y = int(center_y + 114)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(255, 255, 255, 20))
+            painter.drawRoundedRect(QRectF(bar_x, bar_y, bar_w, 3), 1.5, 1.5)
+            fill_p = ease(self._elapsed / 2950.0)
+            fill_w = max(4.0, bar_w * fill_p)
+            bar_grad = QLinearGradient(bar_x, 0, bar_x + bar_w, 0)
+            bar_grad.setColorAt(0.0, QColor("#00C2FF"))
+            bar_grad.setColorAt(1.0, QColor("#2EFF61"))
+            painter.setBrush(bar_grad)
+            painter.drawRoundedRect(QRectF(bar_x, bar_y, fill_w, 3), 1.5, 1.5)
+            phase_text = (
+                "INITIALIZING XINPUT ENGINE" if self._elapsed < 1200
+                else "DISCOVERING CONTROLLER" if self._elapsed < 2200
+                else "WORKSPACE READY"
+            )
+            painter.setPen(QColor("#6E7580"))
+            painter.setFont(self._version_font)
+            painter.drawText(QRect(0, bar_y + 12, self.width(), 18), Qt.AlignmentFlag.AlignCenter, phase_text)
+            painter.restore()
 
         version_alpha = ease((self._elapsed - 2040) / 520.0)
         painter.save()
@@ -925,6 +1018,13 @@ class PageTransitionOverlay(QWidget):
             self._target_widget.installEventFilter(self)
             self.setGeometry(self._target_widget.geometry())
         self._frame = QPixmap()
+        self._out_soft = QPixmap()
+        self._out_deep = QPixmap()
+        self._incoming = QPixmap()
+        self._in_soft = QPixmap()
+        self._in_deep = QPixmap()
+        self._direction = 1
+        self._bg = QColor("#111111")
         self._progress = 1.0
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -941,8 +1041,26 @@ class PageTransitionOverlay(QWidget):
 
     progress = Property(float, getProgress, setProgress)
 
-    def setFrame(self, frame: QPixmap):
+    @staticmethod
+    def _blur_pixmap(pixmap: QPixmap, factor: float) -> QPixmap:
+        if pixmap.isNull():
+            return QPixmap()
+        size = pixmap.size()
+        w = max(2, int(round(size.width() * factor)))
+        h = max(2, int(round(size.height() * factor)))
+        small = pixmap.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        return small.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+    def setFrame(self, frame: QPixmap, incoming: Optional[QPixmap] = None, direction: int = 1,
+                 bg: Optional[QColor] = None):
         self._frame = QPixmap(frame)
+        self._out_soft = self._blur_pixmap(self._frame, 0.22)
+        self._out_deep = self._blur_pixmap(self._frame, 0.09)
+        self._incoming = QPixmap(incoming) if incoming is not None else QPixmap()
+        self._in_soft = self._blur_pixmap(self._incoming, 0.22)
+        self._in_deep = self._blur_pixmap(self._incoming, 0.09)
+        self._direction = 1 if direction >= 0 else -1
+        self._bg = QColor(bg) if bg is not None else QColor("#111111")
         self._progress = 0.0
         if self._target_widget is not None:
             self.setGeometry(self._target_widget.geometry())
@@ -953,6 +1071,13 @@ class PageTransitionOverlay(QWidget):
     def clearFrames(self):
         self.hide()
         self._frame = QPixmap()
+        self._out_soft = QPixmap()
+        self._out_deep = QPixmap()
+        self._incoming = QPixmap()
+        self._in_soft = QPixmap()
+        self._in_deep = QPixmap()
+        self._direction = 1
+        self._bg = QColor("#111111")
         self._progress = 1.0
         self.update()
 
@@ -964,10 +1089,44 @@ class PageTransitionOverlay(QWidget):
     def paintEvent(self, event):
         if self._frame.isNull():
             return
+        p = self._progress
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        painter.setOpacity(1.0 - self._progress)
-        painter.drawPixmap(0, -int(round(self._progress * 7.0)), self._frame)
+        painter.fillRect(self.rect(), self._bg)
+
+        out_p = min(1.0, p * 1.45)
+        out_alpha = max(0.0, 1.0 - out_p)
+        if out_alpha > 0.005:
+            out_dy = -int(round(self._direction * 6.0 * out_p))
+            if out_p < 0.45:
+                t = out_p / 0.45
+                painter.setOpacity(out_alpha * (1.0 - t))
+                painter.drawPixmap(0, out_dy, self._frame)
+                painter.setOpacity(out_alpha * t)
+                painter.drawPixmap(0, out_dy, self._out_soft)
+            else:
+                t = (out_p - 0.45) / 0.55
+                painter.setOpacity(out_alpha * (1.0 - t))
+                painter.drawPixmap(0, out_dy, self._out_soft)
+                painter.setOpacity(out_alpha * t)
+                painter.drawPixmap(0, out_dy, self._out_deep)
+
+        if not self._incoming.isNull():
+            in_p = min(1.0, max(0.0, (p - 0.14) / 0.86))
+            if in_p > 0.005:
+                in_dy = int(round(self._direction * 8.0 * (1.0 - in_p)))
+                if in_p < 0.55:
+                    t = in_p / 0.55
+                    painter.setOpacity(in_p * (1.0 - t))
+                    painter.drawPixmap(0, in_dy, self._in_deep)
+                    painter.setOpacity(in_p * t)
+                    painter.drawPixmap(0, in_dy, self._in_soft)
+                else:
+                    t = (in_p - 0.55) / 0.45
+                    painter.setOpacity(in_p * (1.0 - t))
+                    painter.drawPixmap(0, in_dy, self._in_soft)
+                    painter.setOpacity(in_p * t)
+                    painter.drawPixmap(0, in_dy, self._incoming)
+
         painter.end()
 
 
@@ -1309,6 +1468,8 @@ class MainWindow(QMainWindow):
         self.controller: Optional[GulikitController] = None
         self.controller_error: Optional[str] = None
         self.connected_slots: list[int] = []
+        self._firmware_by_slot: dict[int, Optional[ControllerFirmwareInfo]] = {}
+        self._firmware_probed_slots: set[int] = set()
         self.busy = False
         self._next_job_id = 1
         self._action_threads: dict[int, tuple[FunctionThread, str, object, bool]] = {}
@@ -1345,6 +1506,14 @@ class MainWindow(QMainWindow):
         self.poll_timer = QTimer(self)
         self.poll_timer.timeout.connect(self._scan_slots)
         self.poll_timer.start(1800)
+        self.input_monitor_timer = QTimer(self)
+        self.input_monitor_timer.setInterval(50)
+        self.input_monitor_timer.timeout.connect(self._poll_live_input)
+        self._live_effect_phase = 0.0
+        self._live_effect_active = False
+        self.live_effect_timer = QTimer(self)
+        self.live_effect_timer.setInterval(150)
+        self.live_effect_timer.timeout.connect(self._tick_live_effect)
         if "--tray" in sys.argv and self.tray is not None:
             self.hide()
         elif not defer_show:
@@ -1548,6 +1717,9 @@ class MainWindow(QMainWindow):
         self.pending_button.clicked.connect(self.show_pending_changes)
         self.pending_button.hide()
         status_layout.addWidget(self.pending_button)
+        self.pending_apply_button = self._button("Apply all", self.apply_all_pending, True)
+        self.pending_apply_button.hide()
+        status_layout.addWidget(self.pending_apply_button)
         self.activity_indicator = QProgressBar()
         self.activity_indicator.setObjectName("activityIndicator")
         self.activity_indicator.setRange(0, 0)
@@ -1719,6 +1891,7 @@ class MainWindow(QMainWindow):
             ("Ctrl+R", self._scan_slots), ("F5", self._scan_slots),
             ("Ctrl+T", self.toggle_theme), ("Ctrl+K", lambda: self.nav_search.setFocus()),
             ("Ctrl+W", self.hide), ("Ctrl+Q", self.quit_app),
+            ("F1", self.show_shortcuts_dialog),
         ]
         for sequence, callback in shortcuts:
             shortcut = QShortcut(QKeySequence(sequence), self)
@@ -1752,14 +1925,39 @@ class MainWindow(QMainWindow):
         self.overview_detail.setObjectName("muted")
         self.overview_detail.setWordWrap(True)
         right.addWidget(self.overview_detail)
-        self.overview_slot = QLabel("XInput slot —")
-        self.overview_slot.setObjectName("fieldLabel")
-        right.addWidget(self.overview_slot)
+        telemetry = QHBoxLayout()
+        telemetry.setSpacing(10)
+        self.overview_slot = QLabel("—")
+        self.overview_connection = QLabel("—")
+        self.overview_firmware = QLabel("—")
+        for caption, value_label in (
+            ("SLOT", self.overview_slot),
+            ("CONNECTION", self.overview_connection),
+            ("FIRMWARE", self.overview_firmware),
+        ):
+            cell = QFrame()
+            cell.setObjectName("subCard")
+            cell_layout = QVBoxLayout(cell)
+            cell_layout.setContentsMargins(12, 9, 12, 9)
+            cell_layout.setSpacing(2)
+            cap = QLabel(caption)
+            cap.setObjectName("specLabel")
+            value_label.setObjectName("specValue")
+            cell_layout.addWidget(cap)
+            cell_layout.addWidget(value_label)
+            telemetry.addWidget(cell, 1)
+        right.addLayout(telemetry)
         right.addStretch(1)
+        overview_actions = QHBoxLayout()
+        overview_actions.setSpacing(10)
         scan_button = self._button("Scan controller", self._scan_slots, True)
         scan_button.setIcon(QIcon(str(asset_file("refresh.png"))))
         scan_button.setIconSize(QSize(16, 16))
-        right.addWidget(scan_button, 0, Qt.AlignLeft)
+        overview_actions.addWidget(scan_button)
+        overview_actions.addWidget(self._button("Detect firmware", self.detect_firmware))
+        overview_actions.addWidget(self._button("Sync all", self.sync_all_to_controller))
+        overview_actions.addStretch(1)
+        right.addLayout(overview_actions)
         row.addLayout(right, 1)
         card_layout.addLayout(row)
 
@@ -1877,7 +2075,12 @@ class MainWindow(QMainWindow):
                 line.addWidget(color)
                 fields.addLayout(line)
             rl.addLayout(fields)
-            rl.addWidget(self._button(f"Apply {side} ring", partial(self.apply_ring, side), True), 0, Qt.AlignLeft)
+            ring_actions = QHBoxLayout()
+            ring_actions.addWidget(self._button(f"Apply {side} ring", partial(self.apply_ring, side), True))
+            other = "right" if side == "left" else "left"
+            ring_actions.addWidget(self._button(f"Copy to {other}", partial(self.copy_ring_colors, side, other)))
+            ring_actions.addStretch(1)
+            rl.addLayout(ring_actions)
             ring_cards.addWidget(ring, 1)
         layout.addLayout(ring_cards)
 
@@ -1902,6 +2105,29 @@ class MainWindow(QMainWindow):
         el.addLayout(effect_row)
         self._update_ring_effect_selection()
         self._refresh_ring_previews()
+
+        live_card, lcl = self._card(layout, "Live PC effects")
+        live_row = QHBoxLayout()
+        live_row.setSpacing(12)
+        self.live_effect_mode = self._combo(
+            ["Rainbow wave", "Spectrum cycle", "Breathing", "Dual pulse"],
+            "Rainbow wave",
+            170,
+        )
+        self.live_effect_speed = QSlider(Qt.Horizontal)
+        self.live_effect_speed.setRange(20, 200)
+        self.live_effect_speed.setValue(100)
+        self.live_effect_speed.setFixedWidth(130)
+        self.live_effect_button = self._button("Start effect", self.toggle_live_effect, True)
+        self._row_field(live_row, "Effect", self.live_effect_mode)
+        self._row_field(live_row, "Speed", self.live_effect_speed)
+        live_row.addStretch(1)
+        live_row.addWidget(self.live_effect_button)
+        lcl.addLayout(live_row)
+        live_hint = QLabel("Streams real-time RGB frames over XInput while connected to this PC.")
+        live_hint.setObjectName("muted")
+        live_hint.setWordWrap(True)
+        lcl.addWidget(live_hint)
         layout.addStretch(1)
 
     def _build_buttons(self):
@@ -1980,7 +2206,11 @@ class MainWindow(QMainWindow):
             holder.addWidget(combo)
             paddle_grid.addLayout(holder, i // 2, i % 2)
         pl.addLayout(paddle_grid)
-        pl.addWidget(self._button("Apply all paddles", self.apply_paddles, True), 0, Qt.AlignLeft)
+        paddle_actions = QHBoxLayout()
+        paddle_actions.addWidget(self._button("Apply all paddles", self.apply_paddles, True))
+        paddle_actions.addWidget(self._button("Reset button defaults", self.reset_buttons_defaults))
+        paddle_actions.addStretch(1)
+        pl.addLayout(paddle_actions)
         layout.addStretch(1)
 
     def _build_sticks(self):
@@ -2146,10 +2376,16 @@ class MainWindow(QMainWindow):
         self.profile_combo = QComboBox()
         self.profile_combo.setMinimumWidth(220)
         second.addWidget(self.profile_combo, 1)
+        second.addWidget(self._button("Load & Apply", self.load_and_apply_profile, True))
         second.addWidget(self._button("Load", self.load_profile))
         second.addWidget(self._button("Delete", self.delete_profile))
         cl.addLayout(second)
-        info = QLabel("Loading a profile changes the controls on screen. Apply each section to send it to the controller.")
+        transfer = QHBoxLayout()
+        transfer.addWidget(self._button("Export JSON…", self.export_profile))
+        transfer.addWidget(self._button("Import JSON…", self.import_profile))
+        transfer.addStretch(1)
+        cl.addLayout(transfer)
+        info = QLabel("Use Load & Apply to send a saved profile directly to your connected controller.")
         info.setObjectName("muted")
         info.setWordWrap(True)
         cl.addWidget(info)
@@ -2164,6 +2400,7 @@ class MainWindow(QMainWindow):
         self.diagnostic_state.setObjectName("overviewState")
         row.addWidget(self.diagnostic_state, 1)
         row.addWidget(self._button("Scan slots", self._scan_slots, True))
+        row.addWidget(self._button("Detect firmware", self.detect_firmware))
         row.addWidget(self._button("Open log", self.open_log))
         c.addLayout(row)
 
@@ -2197,6 +2434,36 @@ class MainWindow(QMainWindow):
         reset, rs = self._card(layout, "Factory reset")
         rs.addWidget(QLabel("Resets controller settings."))
         rs.addWidget(self._button("Factory reset…", self.factory_reset))
+
+        monitor, ml = self._card(layout, "Live input monitor")
+        mg = QGridLayout()
+        mg.setHorizontalSpacing(14)
+        mg.setVerticalSpacing(8)
+        self.diag_left_stick = QLabel("0, 0")
+        self.diag_left_stick.setObjectName("specValue")
+        self.diag_right_stick = QLabel("0, 0")
+        self.diag_right_stick.setObjectName("specValue")
+        self.diag_buttons = QLabel("None")
+        self.diag_buttons.setObjectName("specValue")
+        self.diag_lt_bar = QProgressBar()
+        self.diag_lt_bar.setRange(0, 255)
+        self.diag_lt_bar.setValue(0)
+        self.diag_lt_bar.setFormat("LT %v")
+        self.diag_rt_bar = QProgressBar()
+        self.diag_rt_bar.setRange(0, 255)
+        self.diag_rt_bar.setValue(0)
+        self.diag_rt_bar.setFormat("RT %v")
+        mg.addWidget(self._field_label("Left stick (X, Y)"), 0, 0)
+        mg.addWidget(self._field_label("Right stick (X, Y)"), 0, 1)
+        mg.addWidget(self.diag_left_stick, 1, 0)
+        mg.addWidget(self.diag_right_stick, 1, 1)
+        mg.addWidget(self._field_label("Left trigger"), 2, 0)
+        mg.addWidget(self._field_label("Right trigger"), 2, 1)
+        mg.addWidget(self.diag_lt_bar, 3, 0)
+        mg.addWidget(self.diag_rt_bar, 3, 1)
+        mg.addWidget(self._field_label("Active buttons"), 4, 0, 1, 2)
+        mg.addWidget(self.diag_buttons, 5, 0, 1, 2)
+        ml.addLayout(mg)
         layout.addStretch(1)
 
     def _cancel_page_transition(self):
@@ -2209,12 +2476,13 @@ class MainWindow(QMainWindow):
         if overlay is not None:
             overlay.clearFrames()
 
-    def _animate_page_transition(self, old_frame: QPixmap):
+    def _animate_page_transition(self, old_frame: QPixmap, new_frame: Optional[QPixmap] = None, direction: int = 1):
         overlay = self._page_transition_overlay
         if overlay is None or old_frame.isNull():
             return
-        overlay.setFrame(old_frame)
-        animation = FrameProgressAnimation(285, overlay.setProgress, self, "out_quint")
+        bg_hex = self._theme_colors.get("page", "#111111") if hasattr(self, "_theme_colors") else "#111111"
+        overlay.setFrame(old_frame, new_frame, direction, QColor(bg_hex))
+        animation = FrameProgressAnimation(320, overlay.setProgress, self, "out_quint")
 
         def finish():
             if self._page_animation is animation:
@@ -2230,13 +2498,16 @@ class MainWindow(QMainWindow):
         if name not in self.page_indices:
             return
         target_index = self.page_indices[name]
-        if self.stack.currentIndex() != target_index:
+        current_index = self.stack.currentIndex()
+        if current_index != target_index:
             theme_transition_active = self._theme_transition_animation is not None
             old_frame = QPixmap() if theme_transition_active else self.stack.grab()
             self._cancel_page_transition()
             self.stack.setCurrentIndex(target_index)
             if not old_frame.isNull():
-                self._animate_page_transition(old_frame)
+                new_frame = self.stack.grab()
+                direction = 1 if target_index > current_index else -1
+                self._animate_page_transition(old_frame, new_frame, direction)
             for animated_button in self.findChildren(AnimatedButton):
                 animated_button.setOutlineAnimationActive(animated_button.isVisible())
         for item, button in self.nav_buttons.items():
@@ -2245,6 +2516,11 @@ class MainWindow(QMainWindow):
             icon_color = self._theme_colors["buttonText"] if is_active else self._theme_colors["muted"]
             button.setIcon(make_lucide_icon(self.nav_icon_names[item], icon_color, 20 if self.sidebar_collapsed else 17))
         self.current_page = name
+        if hasattr(self, "input_monitor_timer"):
+            if name == "Diagnostics":
+                self.input_monitor_timer.start()
+            else:
+                self.input_monitor_timer.stop()
 
     def _apply_theme(self):
         preset = getattr(self, "theme_name", self.settings.get("theme_name", "Onyx"))
@@ -2314,6 +2590,8 @@ class MainWindow(QMainWindow):
             #ringPreviewImage {{ background: transparent; border: 0; }}
             #cardTitle {{ background: transparent; font-size: 10.5pt; font-weight: 680; }}
             #overviewState {{ background: transparent; font-size: 17pt; font-weight: 680; }}
+            #specLabel {{ background: transparent; color: {c['muted']}; font-size: 7pt; font-weight: 650; letter-spacing: 0.9px; }}
+            #specValue {{ background: transparent; color: {c['ink']}; font-size: 10.5pt; font-weight: 650; }}
             #muted {{ background: transparent; color: {c['muted']}; font-size: 9pt; }}
             #fieldLabel {{ background: transparent; color: {c['muted']}; font-size: 8.5pt; }}
             #statusbar {{ background: {c['surface']}; border-top: 1px solid {c['line']}; }}
@@ -2587,6 +2865,9 @@ class MainWindow(QMainWindow):
                 self._quit_after_actions = True
                 if hasattr(self, "poll_timer"):
                     self.poll_timer.stop()
+                if hasattr(self, "input_monitor_timer"):
+                    self.input_monitor_timer.stop()
+                self._stop_live_effect()
             return
         self.quitting = True
         self._quit_after_actions = True
@@ -2659,6 +2940,66 @@ class MainWindow(QMainWindow):
             self._feedback(f"Slot switch failed: {exc}", True)
             self._scan_slots()
 
+    def _apply_firmware_display(self, slot: Optional[int]):
+        if slot is None or not self.connected_slots:
+            self.overview_connection.setText("—")
+            self.overview_firmware.setText("—")
+            self.status_right.setText(f"XINPUT  ·  V{APP_VERSION}")
+            return
+        info = self._firmware_by_slot.get(slot)
+        if info is not None:
+            detail = (
+                f"{info.model_name} detected"
+                if len(self.connected_slots) == 1
+                else f"{info.model_name} · {len(self.connected_slots)} XInput devices"
+            )
+            self.overview_detail.setText(detail)
+            self.overview_connection.setText(info.connection_type)
+            self.overview_firmware.setText(info.version_label)
+            self.diagnostic_state.setText(
+                f"Connected · {info.model_name} {info.version_label} ({info.connection_type}) · slots {', '.join(map(str, self.connected_slots))}"
+            )
+            self.status_right.setText(f"{info.connection_type.upper()}  ·  FW {info.version_label}  ·  V{APP_VERSION}")
+            if self.tray is not None:
+                self.tray.setToolTip(f"KK3 MAX Flow · {info.model_name} {info.version_label} on slot {slot}")
+            return
+        if slot in self._firmware_probed_slots:
+            self.overview_connection.setText("XInput")
+            self.overview_firmware.setText("Unavailable")
+        else:
+            self.overview_connection.setText("—")
+            self.overview_firmware.setText("—")
+        self.status_right.setText(f"XINPUT  ·  V{APP_VERSION}")
+
+    def detect_firmware(self, _checked: bool = False, quiet: bool = False):
+        if self.controller is None or not self.connected_slots:
+            if not quiet:
+                self._feedback("No controller detected", True)
+            return False
+        slot = self.controller.user_index
+        if slot is None:
+            return False
+        self._firmware_probed_slots.add(slot)
+        if not quiet:
+            self.overview_firmware.setText("Detecting…")
+
+        def run_detect():
+            return slot, self.controller.detect_firmware(slot=slot)
+
+        def on_success(result):
+            detected_slot, info = result
+            self._firmware_probed_slots.add(detected_slot)
+            self._firmware_by_slot[detected_slot] = info
+            if self.controller is not None and self.controller.user_index == detected_slot:
+                self._apply_firmware_display(detected_slot)
+            if not quiet:
+                if info is not None:
+                    self._feedback(f"{info.model_name} {info.version_label} ({info.connection_type})")
+                else:
+                    self._feedback("Controller did not report a GuliKit firmware version", True)
+
+        return self._run_action("Detect firmware", run_detect, on_success=on_success, quiet=quiet)
+
     def _scan_slots(self):
 
         if self.busy or self._pending_slot is not None or self.quitting:
@@ -2669,12 +3010,21 @@ class MainWindow(QMainWindow):
                 self.tray.setToolTip("KK3 MAX Flow · XInput unavailable")
             self.overview_state.setText("XInput unavailable")
             self.overview_detail.setText(self.controller_error or "Windows XInput could not be loaded.")
+            self.overview_slot.setText("—")
+            self.overview_connection.setText("—")
+            self.overview_firmware.setText("—")
             self.diagnostic_state.setText("XInput unavailable")
+            self.status_right.setText(f"XINPUT  ·  V{APP_VERSION}")
             return
         try:
             old = list(self.connected_slots)
             old_selected = self.controller.user_index
             self.connected_slots = self.controller.refresh_slot()
+            active_set = set(self.connected_slots)
+            for stale_slot in list(self._firmware_by_slot):
+                if stale_slot not in active_set:
+                    self._firmware_by_slot.pop(stale_slot, None)
+            self._firmware_probed_slots.intersection_update(active_set)
             slot = self.controller.user_index if self.connected_slots else None
             if old_selected is not None and slot != old_selected:
                 self._pending_actions.clear()
@@ -2688,17 +3038,24 @@ class MainWindow(QMainWindow):
                 label = "KK3 Max detected" if len(self.connected_slots) == 1 else f"{len(self.connected_slots)} XInput devices"
                 self.overview_state.setText("Connected")
                 self.overview_detail.setText(label)
-                self.overview_slot.setText(f"XInput slot {slot}")
+                self.overview_slot.setText(f"Slot {slot}")
                 self.diagnostic_state.setText(f"Connected · slots {', '.join(map(str, self.connected_slots))}")
                 self.titlebar.set_connection(True, slot)
                 self.titlebar.sync_slot(slot)
+                self._apply_firmware_display(slot)
+                if slot is not None and slot not in self._firmware_probed_slots:
+                    self.detect_firmware(quiet=True)
             else:
+                self._stop_live_effect()
                 if self.tray is not None:
                     self.tray.setToolTip("KK3 MAX Flow · Controller not connected")
                 self.overview_state.setText("Not connected")
                 self.overview_detail.setText("Connect in PC / XInput mode, then scan again.")
-                self.overview_slot.setText("XInput slot —")
+                self.overview_slot.setText("—")
+                self.overview_connection.setText("—")
+                self.overview_firmware.setText("—")
                 self.diagnostic_state.setText("No connected XInput device")
+                self.status_right.setText(f"XINPUT  ·  V{APP_VERSION}")
                 self.titlebar.set_connection(False)
             if old != self.connected_slots:
                 logging.info("XInput slots changed: %s", self.connected_slots)
@@ -2997,6 +3354,8 @@ class MainWindow(QMainWindow):
         self.pending_button.setVisible(count > 0)
         self.pending_button.setText("Review changes")
         self.pending_button.setToolTip(f"Review and apply {count} pending controller changes")
+        if hasattr(self, "pending_apply_button"):
+            self.pending_apply_button.setVisible(count > 0)
 
     def show_pending_changes(self):
         groups = self._pending_groups()
@@ -3190,6 +3549,210 @@ class MainWindow(QMainWindow):
         self._load_ui_values(data)
         self._save_settings()
         self._feedback(f"Loaded {name} · apply each section to send")
+
+    def load_and_apply_profile(self):
+        name = self.profile_combo.currentText()
+        data = self.profile_data.get(name)
+        if not data:
+            return
+        self._load_ui_values(data)
+        self._save_settings()
+        self.sync_all_to_controller(label=f"Applying {name}")
+
+    def export_profile(self):
+        name = self.profile_combo.currentText() or self.profile_name.text().strip() or "kk3_profile"
+        data = self.profile_data.get(name) or self._ui_values()
+        path, _ = QFileDialog.getSaveFileName(self, "Export profile", f"{name}.json", "JSON files (*.json)")
+        if not path:
+            return
+        try:
+            Path(path).write_text(json.dumps({"name": name, "values": data}, indent=2), encoding="utf-8")
+            self._feedback(f"Exported {Path(path).name}")
+        except Exception as exc:
+            self._feedback(f"Export failed: {exc}", True)
+
+    def import_profile(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Import profile", "", "JSON files (*.json)")
+        if not path:
+            return
+        try:
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+            values = payload.get("values") if isinstance(payload, dict) and "values" in payload else payload
+            if not isinstance(values, dict):
+                raise ValueError("Invalid profile format")
+            name = str(payload.get("name") or Path(path).stem).strip() or "Imported profile"
+            self.profile_data[name] = values
+            self.profile_name.setText(name)
+            self._refresh_profile_combo(name)
+            self._load_ui_values(values)
+            self._save_settings()
+            self._feedback(f"Imported {name}")
+        except Exception as exc:
+            self._feedback(f"Import failed: {exc}", True)
+
+    def sync_all_to_controller(self, _checked: bool = False, label: str = "Syncing all settings"):
+        if self.controller is None or not self.connected_slots:
+            self._feedback(self.controller_error or "No controller detected", True)
+            return
+        snapshot = self._ui_values()
+
+        def apply_full():
+            self.controller.apply_led_frame(
+                logo_rgb=hex_rgb(snapshot["logo_normal"]),
+                special_active=snapshot["logo_mode"] == "Special function active",
+                left_ring=[
+                    hex_rgb(snapshot["left_50"]),
+                    hex_rgb(snapshot["left_100"]),
+                    hex_rgb(snapshot["left_150"]),
+                ],
+                right_ring=[
+                    hex_rgb(snapshot["right_50"]),
+                    hex_rgb(snapshot["right_100"]),
+                    hex_rgb(snapshot["right_150"]),
+                ],
+            )
+            self.controller.set_ring_effect(snapshot["ring_effect"])
+            for key in self.rapid_controls:
+                self.controller.set_rapid_fire(key, snapshot["rapid_" + key])
+            for key in self.shoulder_controls:
+                self.controller.set_shoulder_mode(key, snapshot["shoulder_" + key])
+            self.controller.set_all_paddles({key: snapshot["paddle_" + key] for key in self.paddle_controls})
+            for side in ("left", "right"):
+                self.controller.set_stick(side, snapshot[f"{side}_sensitivity"], snapshot[f"{side}_deadzone"])
+            self.controller.set_motor(snapshot["motor_mode"], snapshot["motor_level"])
+            self.controller.set_dpad(snapshot["dpad"])
+            self.controller.set_layout(snapshot["layout"])
+
+        def on_synced(_result):
+            self._applied_ui_values.update(snapshot)
+            self._save_settings()
+            self._refresh_pending_state()
+
+        self._run_action(label, apply_full, on_success=on_synced)
+
+    def _poll_live_input(self):
+        if self.current_page != "Diagnostics" or self.controller is None or not self.connected_slots or self.busy or self.quitting:
+            return
+        state = self.controller.read_state()
+        if state is None:
+            return
+        buttons, lt, rt, lx, ly, rx, ry = state
+        self.diag_lt_bar.setValue(lt)
+        self.diag_rt_bar.setValue(rt)
+        self.diag_left_stick.setText(f"{lx:+d}, {ly:+d}")
+        self.diag_right_stick.setText(f"{rx:+d}, {ry:+d}")
+        names = [
+            label for bit, label in (
+                (0x0001, "Up"), (0x0002, "Down"), (0x0004, "Left"), (0x0008, "Right"),
+                (0x0010, "Start"), (0x0020, "Back"), (0x0040, "L3"), (0x0080, "R3"),
+                (0x0100, "L"), (0x0200, "R"), (0x1000, "A"), (0x2000, "B"),
+                (0x4000, "X"), (0x8000, "Y"),
+            )
+            if buttons & bit
+        ]
+        self.diag_buttons.setText(" · ".join(names) if names else "None")
+
+    def copy_ring_colors(self, source_side: str, target_side: str):
+        for percent in ("50", "100", "150"):
+            src = self.ring_colors[f"{source_side}_{percent}"].color()
+            self.ring_colors[f"{target_side}_{percent}"].setColor(src)
+        self._refresh_ring_preview(target_side)
+        self._feedback(f"Copied {source_side} ring colours to {target_side}")
+
+    def reset_buttons_defaults(self):
+        for combo in self.rapid_controls.values():
+            combo.setCurrentText("Off")
+        for combo in self.shoulder_controls.values():
+            combo.setCurrentText("Mode 1")
+        for combo in self.paddle_controls.values():
+            combo.setCurrentText("None")
+        self._feedback("Reset button controls to defaults · apply each section to send")
+
+    def _stop_live_effect(self):
+        if getattr(self, "_live_effect_active", False):
+            self._live_effect_active = False
+            if hasattr(self, "live_effect_timer"):
+                self.live_effect_timer.stop()
+            if hasattr(self, "live_effect_button"):
+                self.live_effect_button.setText("Start effect")
+
+    def toggle_live_effect(self):
+        if self._live_effect_active:
+            self._stop_live_effect()
+            self._feedback("Live PC effect stopped")
+            return
+        if self.controller is None or not self.connected_slots:
+            self._feedback(self.controller_error or "No controller detected", True)
+            return
+        self._live_effect_active = True
+        self.live_effect_button.setText("Stop effect")
+        self.live_effect_timer.start()
+        self._feedback(f"Live effect running: {self.live_effect_mode.currentText()}")
+
+    @staticmethod
+    def _hsv_rgb(hue: float, sat: float = 1.0, val: float = 1.0) -> tuple[int, int, int]:
+        r, g, b = colorsys.hsv_to_rgb(hue % 1.0, max(0.0, min(1.0, sat)), max(0.0, min(1.0, val)))
+        return (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))
+
+    def _tick_live_effect(self):
+        if not self._live_effect_active or self.controller is None or not self.connected_slots or self.quitting:
+            self._stop_live_effect()
+            return
+        if self.busy or self._pending_slot is not None:
+            return
+        speed = self.live_effect_speed.value() / 100.0
+        self._live_effect_phase = (self._live_effect_phase + 0.028 * speed) % 1.0
+        p = self._live_effect_phase
+        mode = self.live_effect_mode.currentText()
+        if mode == "Rainbow wave":
+            logo = self._hsv_rgb(p)
+            left = (self._hsv_rgb(p + 0.12), self._hsv_rgb(p + 0.24), self._hsv_rgb(p + 0.36))
+            right = (self._hsv_rgb(p + 0.50), self._hsv_rgb(p + 0.62), self._hsv_rgb(p + 0.74))
+        elif mode == "Spectrum cycle":
+            c = self._hsv_rgb(p)
+            logo = c
+            left = (c, c, c)
+            right = (c, c, c)
+        elif mode == "Breathing":
+            base_r, base_g, base_b = hex_rgb(self.logo_normal.color())
+            h, s, _ = colorsys.rgb_to_hsv(base_r / 255.0, base_g / 255.0, base_b / 255.0)
+            v = 0.12 + 0.88 * (0.5 - 0.5 * math.cos(p * 2.0 * math.pi))
+            c = self._hsv_rgb(h, s, v)
+            logo = c
+            left = (c, c, c)
+            right = (c, c, c)
+        else:
+            wave = 0.5 + 0.5 * math.sin(p * 2.0 * math.pi)
+            c1 = self._hsv_rgb(0.55, 1.0, wave)
+            c2 = self._hsv_rgb(0.95, 1.0, 1.0 - wave)
+            logo = c1
+            left = (c1, c1, c1)
+            right = (c2, c2, c2)
+        special_active = self.logo_mode.currentText() == "Special"
+        self._preview_ring_color(self.ring_previews["left"], "#%02X%02X%02X" % left[1], 0.78)
+        self._preview_ring_color(self.ring_previews["right"], "#%02X%02X%02X" % right[1], 0.78)
+        self._run_action(
+            "Live effect frame",
+            lambda: self.controller.apply_led_frame(
+                logo_rgb=logo,
+                special_active=special_active,
+                left_ring=left,
+                right_ring=right,
+            ),
+            quiet=True,
+        )
+
+    def show_shortcuts_dialog(self):
+        lines = [
+            "Ctrl+1 .. Ctrl+6   Switch pages",
+            "Ctrl+K             Focus sidebar search",
+            "Ctrl+R / F5        Scan controller slots",
+            "Ctrl+T             Toggle dark / light theme",
+            "Ctrl+W             Minimize to tray / hide",
+            "Ctrl+Q             Quit application",
+            "F1                 Show keyboard shortcuts",
+        ]
+        QMessageBox.information(self, "Keyboard shortcuts", "\n".join(lines))
 
     def delete_profile(self):
         name = self.profile_combo.currentText()

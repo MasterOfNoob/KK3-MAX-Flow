@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import ctypes
 import logging
 import threading
@@ -82,6 +83,36 @@ MOTOR_LEVELS: Mapping[str, int] = {"Off": 0x04, "Level 1": 0x00,
 STICK_SENSITIVITY: Mapping[str, int] = {"50%": 0x00, "100%": 0x01, "150%": 0x02}
 DIRECTION_MODES: Mapping[str, int] = {"8-way": 0x00, "4-way": 0x01}
 LAYOUT_MODES: Mapping[str, int] = {"Switch": 0x00, "PC": 0x01}
+CONTROLLER_MODELS: Mapping[int, str] = {
+    0x39: "KK3 Max",
+    0x38: "KK3 Pro",
+    0x59: "Elves 2 Pro",
+    0x58: "Elves 2",
+    0x09: "KK2 T",
+}
+
+@dataclass(frozen=True)
+class ControllerFirmwareInfo:
+    model_id: int
+    model_name: str
+    firmware_version: float
+    connection_type: str
+    raw_left_trigger: int
+    raw_right_trigger: int
+
+    @property
+    def version_label(self) -> str:
+        return f"V{self.firmware_version:.1f}"
+
+def _scale_motor_byte(value: int, bluetooth: bool = False) -> int:
+    byte = int(value)
+    if byte not in range(256):
+        raise ValueError("A command register and value must each be a byte (0..255).")
+    if byte == 0:
+        return 0
+    if bluetooth:
+        return max(0, min(65535, round(((byte / 255.0) * 2.55 + 0.005) * 65535)))
+    return byte * 257
 
 def rgb_to_device(rgb: Sequence[int]) -> Tuple[int, int, int]:
 
@@ -179,13 +210,12 @@ class GulikitController:
         if result != ERROR_SUCCESS:
             raise XInputError("XInputSetState", result, slot)
 
-    def _send_pair_locked(self, register: int, value: int, slot: int) -> None:
-        register, value = int(register), int(value)
-        if register not in range(256) or value not in range(256):
-            raise ValueError("A command register and value must each be a byte (0..255).")
+    def _send_pair_locked(self, register: int, value: int, slot: int, bluetooth: bool = False) -> None:
+        left_speed = _scale_motor_byte(register, bluetooth=bluetooth)
+        right_speed = _scale_motor_byte(value, bluetooth=bluetooth)
         error = None
         try:
-            self._set_vibration_locked(slot, register * 257, value * 257)
+            self._set_vibration_locked(slot, left_speed, right_speed)
             if self.command_hold:
                 time.sleep(self.command_hold)
         except Exception as exc:
@@ -361,3 +391,58 @@ class GulikitController:
     def stop_rumble(self) -> None:
         with self._io_lock:
             self._set_vibration_locked(self._require_slot(), 0, 0)
+
+    def read_state(self, slot: Optional[int] = None) -> Optional[Tuple[int, int, int, int, int, int, int]]:
+        with self._io_lock:
+            target_slot = self._validate_slot(slot) if slot is not None else self._require_slot()
+            state = XINPUT_STATE()
+            result = int(self.xinput.XInputGetState(target_slot, ctypes.byref(state)))
+            if result != ERROR_SUCCESS:
+                return None
+            gp = state.Gamepad
+            return (
+                int(gp.wButtons),
+                int(gp.bLeftTrigger),
+                int(gp.bRightTrigger),
+                int(gp.sThumbLX),
+                int(gp.sThumbLY),
+                int(gp.sThumbRX),
+                int(gp.sThumbRY),
+            )
+
+    def detect_firmware(
+        self,
+        slot: Optional[int] = None,
+        timeout: float = 0.8,
+        poll_interval: float = 0.02,
+    ) -> Optional[ControllerFirmwareInfo]:
+        with self._io_lock:
+            target_slot = self._validate_slot(slot) if slot is not None else self._require_slot()
+            for bluetooth in (False, True):
+                self._send_pair_locked(0x01, 0x45, target_slot, bluetooth=bluetooth)
+                self._send_pair_locked(0x17, 0x03, target_slot, bluetooth=bluetooth)
+            deadline = time.monotonic() + max(0.0, float(timeout))
+            while True:
+                state = XINPUT_STATE()
+                result = int(self.xinput.XInputGetState(target_slot, ctypes.byref(state)))
+                if result != ERROR_SUCCESS:
+                    raise XInputError("XInputGetState", result, target_slot)
+                lt = int(state.Gamepad.bLeftTrigger)
+                rt = int(state.Gamepad.bRightTrigger)
+                if lt in CONTROLLER_MODELS and rt > 0:
+                    is_bluetooth = bool((rt >> 7) & 0x01)
+                    version = (rt & 0x7F) / 10.0
+                    self._send_pair_locked(0x01, 0x25, target_slot, bluetooth=is_bluetooth)
+                    self._send_pair_locked(0x2F, 0x02, target_slot, bluetooth=is_bluetooth)
+                    return ControllerFirmwareInfo(
+                        model_id=lt,
+                        model_name=CONTROLLER_MODELS[lt],
+                        firmware_version=version,
+                        connection_type="Bluetooth" if is_bluetooth else "USB",
+                        raw_left_trigger=lt,
+                        raw_right_trigger=rt,
+                    )
+                if time.monotonic() >= deadline:
+                    return None
+                if poll_interval > 0:
+                    time.sleep(float(poll_interval))
